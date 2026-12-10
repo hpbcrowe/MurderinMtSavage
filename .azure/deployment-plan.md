@@ -2,6 +2,38 @@
 
 > **Status:** Deployed
 
+## Current release: multiple spouse collection
+
+Approved on 2026-11-24 UTC for the existing CroweQuestGroup resources and
+Azure subscription 1. Update `AncestorProfile_Upsert` and add or update
+`AncestorRelationship_DeleteSpouse`, then deploy the backend and frontend ZIPs.
+No infrastructure, access policies, or app settings will be changed. Preserve
+the current database procedure definitions for rollback and verify the SQL,
+API and frontend artifacts before reporting success.
+
+The local API currently runs an older build and uses the production database;
+it must be restarted separately by its owner after the release. Frontend and
+backend builds and 41 focused Angular tests have passed. The new SQL procedures
+passed isolated local database regression checks.
+
+### Current release validation
+
+- [x] 1. Core validation: CLI, authentication, Bicep build, validate and what-if.
+- [x] 2. Docker build: not applicable (ZIP deployment).
+- [x] 3. Azure Policy validation.
+- [x] Node runtime, target identity, SQL backup and procedure checks.
+- [x] Artifact builds and packaging.
+- [x] Post-deployment endpoint and artifact verification.
+
+Deployment completed on 2026-11-24 UTC. Both SQL procedures were applied in
+one transaction. A production SQL add/read/remove spouse check passed in a
+rolled-back transaction. The live API returns spouse collections, protects
+spouse deletion with authentication, and its three application assemblies match
+the published SHA-256 hashes. The frontend's live bundle name and SHA-256 match
+the local build. Authenticated browser save was not exercised. The API has a
+system-assigned identity without Azure RBAC assignments; the frontend has no
+system-assigned identity. This release made no role changes.
+
 ## Current release: marriage date
 
 Approved for the existing subscription and targets on 2026-11-18 UTC. Add the
@@ -121,6 +153,17 @@ the frontend has no system-assigned identity. This release made no identity or
 role changes. An authenticated sibling deletion was not exercised.
 
 ## 7. Validation Proof
+
+### Multiple spouse release (2026-11-24 UTC)
+
+| Check | Command or evidence | Result |
+|-------|---------------------|--------|
+| Azure CLI recipe | `validate-deployment.ps1 -Scope group -ResourceGroup CroweQuestGroup` with current tags | Pass; review-only template what-if reported creates and modifications and will not be deployed |
+| Azure policy and runtime | `az policy assignment list`; `az webapp list-runtimes --os linux`; `node --version` | Existing SecurityCenterBuiltIn assignment; Node 22.14 build and `NODE|22-lts`, supported to 2027-04-30 |
+| Builds and tests | `dotnet publish` Release; `npm run build`; focused Angular ChromeHeadless tests | Pass; 41 tests; existing framework, dependency and bundle warnings |
+| SQL | Isolated local SQL regression and production `SET PARSEONLY` on both procedure batches | Pass; original upsert saved for rollback; delete procedure absent in production |
+| Packages | ZIP contents inspection | API package excludes appsettings; frontend ZIP includes the expected hashed bundle |
+| Static roles | Reviewed `infra/main.bicep` | No role assignments are deployed or changed; infrastructure is review-only |
 
 ### Marriage date release (2026-11-18 UTC)
 

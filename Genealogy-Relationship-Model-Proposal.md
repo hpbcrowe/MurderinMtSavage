@@ -243,11 +243,19 @@ conflicting values for review; do not silently discard or overwrite them.
 
 ### Required Changes to Existing Behavior
 
-**First safety step implemented locally:** profile saves retain existing spouse
-links and add the selected spouse; removing the displayed spouse deletes only
-that pair. Selecting or creating a spouse no longer assigns existing children
-to them automatically. The editor still displays only one spouse at a time,
-and shared-child selection and spouse-specific marriage dates remain future work.
+**First and second steps implemented and deployed:** profile saves retain existing
+spouse links, and the API returns all spouses while keeping the legacy
+husband/wife fields. The editor lists all spouses and can stage several
+additions for Save; removal of a saved spouse takes effect immediately and
+deletes only that pair. Selecting or creating a spouse does not assign existing
+children to them. Shared-child selection and spouse-specific marriage dates
+remain future work.
+
+The `spouseAncestorProfileIds` write field is additive: it adds the supplied
+relationships but an empty or omitted list never removes existing spouses.
+Removal uses the explicit spouse-delete operation. The same field in a profile
+response contains all currently linked spouse IDs, and `spouses` contains their
+summaries. Older clients may continue using the husband/wife fields.
 
 1. Change `AncestorProfile_Upsert` so saving an ancestor does not delete other
    spouse links. Profile saves currently add the selected spouse for legacy

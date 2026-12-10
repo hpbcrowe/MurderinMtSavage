@@ -38,13 +38,13 @@
         <span *ngIf="!ancestorProfile.mother">Unknown</span>
       </p>
 
-      <p>
-        <strong>{{ ancestorProfile.gender === 'Female' ? 'Husband' : ancestorProfile.gender === 'Male' ? 'Wife' : 'Spouse' }}:</strong>
-        <a *ngIf="ancestorProfile.husband || ancestorProfile.wife" [routerLink]="['/genealogy/ancestors', (ancestorProfile.husband || ancestorProfile.wife)?.ancestorProfileId]">
-          {{ (ancestorProfile.husband || ancestorProfile.wife)?.displayName }}
-        </a>
-        <span *ngIf="!ancestorProfile.husband && !ancestorProfile.wife">Unknown</span>
-      </p>
+      <p class="mb-1"><strong>Spouses:</strong></p>
+      <ul *ngIf="ancestorProfile.spouses?.length">
+        <li *ngFor="let spouse of ancestorProfile.spouses">
+          <a [routerLink]="['/genealogy/ancestors', spouse.ancestorProfileId]">{{ spouse.firstName }} {{ spouse.middleName }} {{ spouse.lastName }}</a>
+        </li>
+      </ul>
+      <p *ngIf="!ancestorProfile.spouses?.length" class="text-muted">No spouses linked.</p>
 
       <p class="mb-1"><strong>Siblings:</strong></p>
       <ul class="mb-2" *ngIf="ancestorProfile.siblings && ancestorProfile.siblings.length > 0">

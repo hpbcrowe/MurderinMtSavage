@@ -58,6 +58,8 @@ namespace CroweQuest.Models.Genealogy
 
         public int? WifeAncestorProfileId { get; set; }
 
+        public List<int> SpouseAncestorProfileIds { get; set; }
+
         public int? FatherAncestorProfileId { get; set; }
 
         public int? MotherAncestorProfileId { get; set; }

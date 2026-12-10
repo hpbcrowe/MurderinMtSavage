@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { AncestorProfile } from 'src/app/models/genealogy/ancestor-profile.model';
+import { AncestorRelativeSummary } from 'src/app/models/genealogy/ancestor-relative-summary.model';
 
 @Component({
   selector: 'app-spouse-edit-section',
@@ -9,6 +10,9 @@ import { AncestorProfile } from 'src/app/models/genealogy/ancestor-profile.model
 export class SpouseEditSectionComponent {
   @Input() ancestorProfileForm!: FormGroup;
   @Input() eligibleSpouseAncestors: AncestorProfile[] = [];
+  @Input() spouses: AncestorRelativeSummary[] = [];
+  @Input() pendingSpouseIds: number[] = [];
+  @Input() selectedExistingSpouseId: number | null = null;
 
   @Input() newWifeName = '';
   @Input() newHusbandName = '';
@@ -23,51 +27,12 @@ export class SpouseEditSectionComponent {
   @Output() newWifeNameChange = new EventEmitter<string>();
   @Output() newHusbandNameChange = new EventEmitter<string>();
 
-  @Output() clearSpouseSelection = new EventEmitter<void>();
+  @Output() removeSpouse = new EventEmitter<number>();
+  @Output() selectedExistingSpouseIdChange = new EventEmitter<number | null>();
+  @Output() addExistingSpouse = new EventEmitter<void>();
   @Output() createAndAssignWife = new EventEmitter<void>();
   @Output() createAndAssignHusband = new EventEmitter<void>();
   @Output() openAncestorProfile = new EventEmitter<number>();
-
-  getSpouseSelectionField(): 'wifeAncestorProfileId' | 'husbandAncestorProfileId' {
-    const wifeAncestorProfileId = Number(this.ancestorProfileForm.get('wifeAncestorProfileId')?.value);
-    const husbandAncestorProfileId = Number(this.ancestorProfileForm.get('husbandAncestorProfileId')?.value);
-
-    const hasWifeSelection = !Number.isNaN(wifeAncestorProfileId) && wifeAncestorProfileId > 0;
-    const hasHusbandSelection = !Number.isNaN(husbandAncestorProfileId) && husbandAncestorProfileId > 0;
-
-    if (hasWifeSelection && !hasHusbandSelection) {
-      return 'wifeAncestorProfileId';
-    }
-
-    if (hasHusbandSelection && !hasWifeSelection) {
-      return 'husbandAncestorProfileId';
-    }
-
-    return this.ancestorProfileForm.get('gender')?.value === 'Female' ? 'husbandAncestorProfileId' : 'wifeAncestorProfileId';
-  }
-
-  getSpouseLabel(): 'Wife' | 'Husband' | 'Spouse' {
-    const selectedField = this.getSpouseSelectionField();
-
-    if (selectedField === 'wifeAncestorProfileId') {
-      return 'Wife';
-    }
-
-    if (selectedField === 'husbandAncestorProfileId') {
-      return 'Husband';
-    }
-
-    return 'Spouse';
-  }
-
-  hasSelectedSpouse(): boolean {
-    const spouseId = Number(this.ancestorProfileForm.get(this.getSpouseSelectionField())?.value);
-    if (!spouseId || Number.isNaN(spouseId)) {
-      return false;
-    }
-
-    return this.eligibleSpouseAncestors.some((ancestor) => ancestor.ancestorProfileId === spouseId);
-  }
 
   getWifeCreateButtonHighlighted(): boolean {
     const candidateName = this.newWifeName.trim();

@@ -5,6 +5,7 @@ import { Meta, Title } from '@angular/platform-browser';
 import { ToastrService } from 'ngx-toastr';
 import { AncestorProfileCreate } from 'src/app/models/genealogy/ancestor-profile-create.model';
 import { AncestorProfile } from 'src/app/models/genealogy/ancestor-profile.model';
+import { AncestorRelativeSummary } from 'src/app/models/genealogy/ancestor-relative-summary.model';
 import { Photo } from 'src/app/models/photo/photo.model';
 import { AncestorProfileService } from 'src/app/services/genealogy/ancestor-profile.service';
 import { PhotoService } from 'src/app/services/photo.service';
@@ -31,6 +32,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   newSiblingName: string = '';
   newSiblingGender: 'Male' | 'Female' = 'Male';
   selectedExistingSiblingId: number | null = null;
+  selectedExistingSpouseId: number | null = null;
   isCreatingHusband: boolean = false;
   isCreatingWife: boolean = false;
   isCreatingFather: boolean = false;
@@ -52,7 +54,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   private isNavigatingAfterSave: boolean = false;
   // Tracks the number of pending profile save operations to prevent navigation with
   //  unsaved changes.
-  private pendingProfileSaves = 0;
+  pendingProfileSaves = 0;
 
   constructor(
     private route: ActivatedRoute,
@@ -98,6 +100,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       profilePhotoId: [null],
       husbandAncestorProfileId: [null],
       wifeAncestorProfileId: [null],
+      spouseAncestorProfileIds: [[]],
       fatherAncestorProfileId: [null],
       motherAncestorProfileId: [null],
       siblingAncestorProfileIds: [[]]
@@ -110,7 +113,8 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
  */
     this.ancestorProfileService.getAll().subscribe({
       next: (ancestors) => {
-        this.allAncestors = ancestors;
+        const loadedIds = new Set(ancestors.map((ancestor) => ancestor.ancestorProfileId));
+        this.allAncestors = [...ancestors, ...this.allAncestors.filter((ancestor) => !loadedIds.has(ancestor.ancestorProfileId))];
         this.refreshRelationshipDisplayNames();
       },
       error: () => this.toastr.error('Unable to load ancestor details.')
@@ -130,6 +134,9 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     if (!!ancestorProfileId && ancestorProfileId !== -1) {
       this.ancestorProfileService.get(ancestorProfileId).subscribe((ancestorProfile) => {
         this.updateForm(ancestorProfile);
+        if (!Array.isArray(ancestorProfile.spouses)) {
+          this.toastr.error('This API does not support the spouse list. Update and restart the backend before editing spouse relationships.');
+        }
         this.loadAncestorPhotos(ancestorProfileId);
       });
     }
@@ -450,6 +457,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     this.upsertAncestorOption(ancestorProfile);
     this.upsertAncestorOptionFromRelativeSummary(ancestorProfile.father);
     this.upsertAncestorOptionFromRelativeSummary(ancestorProfile.mother);
+    (ancestorProfile.spouses || []).forEach((spouse) => this.upsertAncestorOptionFromRelativeSummary(spouse));
     (ancestorProfile.siblings || []).forEach((sibling) => this.upsertAncestorOptionFromRelativeSummary(sibling));
     this.selectedSiblingIds = siblingIds;
 
@@ -474,8 +482,9 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       tags: ancestorProfile.tags,
       confidenceLevel: ancestorProfile.confidenceLevel,
       profilePhotoId: ancestorProfile.profilePhotoId,
-      husbandAncestorProfileId: this.normalizeRelationshipId(ancestorProfile.husbandAncestorProfileId),
-      wifeAncestorProfileId: this.normalizeRelationshipId(ancestorProfile.wifeAncestorProfileId),
+      husbandAncestorProfileId: null,
+      wifeAncestorProfileId: null,
+      spouseAncestorProfileIds: [],
       fatherAncestorProfileId: fatherId,
       motherAncestorProfileId: motherId,
       siblingAncestorProfileIds: siblingIds
@@ -486,6 +495,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
  * and any existing sibling relationships will be managed through the form controls. 
  */
     this.refreshRelationshipDisplayNames();
+    this.selectedExistingSpouseId = null;
 
     if (ancestorProfile.profilePhotoId) {
       this.ensureProfilePhotoVisible(ancestorProfile.profilePhotoId);
@@ -557,6 +567,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       this.newFatherName.trim() ||
       this.newMotherName.trim() ||
       this.newSiblingName.trim() ||
+      this.selectedExistingSpouseId ||
       this.selectedExistingSiblingId ||
       this.photoFile
     );
@@ -568,8 +579,6 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   }
 
   private refreshRelationshipDisplayNames(): void {
-    this.newHusbandName = this.resolveRelationshipDisplayName(this.getPersistedRelativeId('husband'));
-    this.newWifeName = this.resolveRelationshipDisplayName(this.getPersistedRelativeId('wife'));
     this.newFatherName = this.resolveRelationshipDisplayName(this.getPersistedRelativeId('father'));
     this.newMotherName = this.resolveRelationshipDisplayName(this.getPersistedRelativeId('mother'));
   }
@@ -706,13 +715,41 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   }
 
   getDisplayedSpouseAncestors(): AncestorProfile[] {
-    return this.withSelectedAncestorsInOptions(
-      this.getEligibleSpouseAncestors(),
-      this.ancestorProfileForm.get('wifeAncestorProfileId')?.value,
-      this.ancestorProfileForm.get('husbandAncestorProfileId')?.value
-    );
+    const linkedIds = new Set(this.getSpouses().map((spouse) => spouse.ancestorProfileId));
+    return this.getEligibleSpouseAncestors().filter((ancestor) => !linkedIds.has(ancestor.ancestorProfileId));
   }
 
+  getSpouses(): AncestorRelativeSummary[] {
+    const persisted = this.currentAncestorProfile?.spouses ?? [];
+    const stagedIds = this.getNormalizedIdList(this.ancestorProfileForm.get('spouseAncestorProfileIds')?.value ?? []);
+    const staged = stagedIds.map((id) => this.allAncestors.find((ancestor) => ancestor.ancestorProfileId === id))
+      .filter((ancestor): ancestor is AncestorProfile => !!ancestor)
+      .map((ancestor) => new AncestorRelativeSummary(ancestor.ancestorProfileId, ancestor.firstName, ancestor.middleName, ancestor.lastName, ancestor.gender));
+    return [...persisted, ...staged.filter((spouse) => !persisted.some((saved) => saved.ancestorProfileId === spouse.ancestorProfileId))];
+  }
+
+  addExistingSpouse(): void {
+    const spouseId = this.normalizeRelationshipId(this.selectedExistingSpouseId);
+    if (!spouseId || !this.getDisplayedSpouseAncestors().some((ancestor) => ancestor.ancestorProfileId === spouseId)) {
+      this.toastr.warning('Select an available spouse to add.');
+      return;
+    }
+    this.stageSpouse(spouseId);
+    this.selectedExistingSpouseId = null;
+  }
+
+  private stageSpouse(spouseId: number): void {
+    const control = this.ancestorProfileForm.get('spouseAncestorProfileIds');
+    if (!control) {
+      this.toastr.error('Unable to stage the spouse relationship.');
+      return;
+    }
+    const ids = this.getNormalizedIdList(control.value);
+    if (!ids.includes(spouseId)) {
+      control.setValue([...ids, spouseId]);
+      control.markAsDirty();
+    }
+  }
 /**
  *  Retrieves a list of eligible ancestor profiles that can be selected as husbands.
  * @returns A list of eligible ancestor profiles that can be selected as husbands.
@@ -874,30 +911,7 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   }
 
 
-/*
-* Clears the selected husband ancestor profile in the form and resets the new husband name.
-* 
-*/
-  clearHusbandSelection(): void {
-    this.ancestorProfileForm.patchValue({ husbandAncestorProfileId: null });
-    this.newHusbandName = '';
-  }
-
-/* 
-*Clears the selected wife ancestor profile in the form and resets the new wife name.
-* 
-*/
-  clearWifeSelection(): void {
-    this.ancestorProfileForm.patchValue({ wifeAncestorProfileId: null });
-    this.newWifeName = '';
-  }
-
-/**
- * Clears the selected spouse ancestor profile in the form and resets the new spouse name.
- * @returns void
- *  
- */
-  clearSpouseSelection(): void {
+  removeSpouse(spouseId: number): void {
     if (this.isRemovingSpouse) {
       return;
     }
@@ -907,20 +921,15 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       return;
     }
 
-    const husbandId = this.normalizeRelationshipId(this.ancestorProfileForm.get('husbandAncestorProfileId')?.value);
-    const wifeId = this.normalizeRelationshipId(this.ancestorProfileForm.get('wifeAncestorProfileId')?.value);
-    const field = wifeId && !husbandId ? 'wifeAncestorProfileId'
-      : husbandId && !wifeId ? 'husbandAncestorProfileId'
-      : this.ancestorProfileForm.get('gender')?.value === 'Female' ? 'husbandAncestorProfileId' : 'wifeAncestorProfileId';
-    const spouseId = field === 'husbandAncestorProfileId' ? husbandId : wifeId;
-    if (!spouseId) {
+    const control = this.ancestorProfileForm.get('spouseAncestorProfileIds');
+    if (!control || !this.getSpouses().some((spouse) => spouse.ancestorProfileId === spouseId)) {
       return;
     }
-
     const ancestorId = this.getCurrentAncestorProfileId();
-    if (ancestorId <= 0) {
-      this.ancestorProfileForm.patchValue({ [field]: null });
-      this.ancestorProfileForm.markAsDirty();
+    const persisted = this.currentAncestorProfile?.spouses?.some((spouse) => spouse.ancestorProfileId === spouseId);
+    if (!persisted || ancestorId <= 0) {
+      control.setValue(this.getNormalizedIdList(control.value).filter((id) => id !== spouseId));
+      control.markAsDirty();
       return;
     }
     if (!window.confirm('Remove this spouse relationship? The people and parent-child links will be kept.')) {
@@ -932,9 +941,8 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       .pipe(finalize(() => this.isRemovingSpouse = false))
       .subscribe({
         next: (removed) => {
-          this.ancestorProfileForm.patchValue({ [field]: null });
-          if (this.currentAncestorProfile && this.currentAncestorProfile[field] === spouseId) {
-            this.currentAncestorProfile[field] = undefined;
+          if (this.currentAncestorProfile) {
+            this.currentAncestorProfile.spouses = (this.currentAncestorProfile.spouses || []).filter((spouse) => spouse.ancestorProfileId !== spouseId);
           }
           if (removed) {
             this.toastr.success('Spouse relationship removed.');
@@ -1085,6 +1093,9 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
 
 // Build the AncestorProfileCreate object from the form data, including any updated sibling relationships.
     const ancestorProfileCreate = this.buildAncestorProfileCreateFromForm(siblingAncestorProfileIds);
+    const stagedSpouseIds = ancestorProfileCreate.spouseAncestorProfileIds || [];
+    const selectedSpouseId = this.selectedExistingSpouseId;
+    ancestorProfileCreate.spouseAncestorProfileIds = [];
 
 // Call the ancestorProfileService to save the changes, and handle the response.
     this.pendingProfileSaves++;
@@ -1092,6 +1103,11 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       next: (savedAncestorProfile) => {
         this.pendingProfileSaves--;
         this.updateForm(savedAncestorProfile);
+        this.selectedExistingSpouseId = selectedSpouseId;
+        if (stagedSpouseIds.length) {
+          this.ancestorProfileForm.get('spouseAncestorProfileIds')?.setValue(stagedSpouseIds);
+          this.ancestorProfileForm.get('spouseAncestorProfileIds')?.markAsDirty();
+        }
       },
       error: () => {
         this.pendingProfileSaves--;
@@ -1110,12 +1126,10 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     const currentSiblingIds = this.getNormalizedIdList(siblingAncestorProfileIds ?? this.ancestorProfileForm.get('siblingAncestorProfileIds')?.value ?? []);
     const fatherId = this.ancestorProfileForm.get('fatherAncestorProfileId')?.value;
     const motherId = this.ancestorProfileForm.get('motherAncestorProfileId')?.value;
-    const husbandId = this.ancestorProfileForm.get('husbandAncestorProfileId')?.value;
-    const wifeId = this.ancestorProfileForm.get('wifeAncestorProfileId')?.value;
     const filteredSiblingIds = currentSiblingIds.filter((id: number) => id !== Number(fatherId) && id !== Number(motherId));
 
 // Create and return a new AncestorProfileCreate object with the form values and relationships.
-    return new AncestorProfileCreate(
+    const model = new AncestorProfileCreate(
       this.ancestorProfileForm.get('ancestorProfileId')?.value,
       this.ancestorProfileForm.get('firstName')?.value,
       this.ancestorProfileForm.get('middleName')?.value,
@@ -1133,13 +1147,15 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
       this.ancestorProfileForm.get('tags')?.value,
       this.ancestorProfileForm.get('confidenceLevel')?.value,
       this.ancestorProfileForm.get('profilePhotoId')?.value,
-      husbandId,
-      wifeId,
+      undefined,
+      undefined,
       [],
       fatherId,
       motherId,
       filteredSiblingIds
     );
+    model.spouseAncestorProfileIds = this.getNormalizedIdList(this.ancestorProfileForm.get('spouseAncestorProfileIds')?.value ?? []);
+    return model;
   }
 
 
@@ -1160,15 +1176,11 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     this.ancestorProfileService.create(husbandModel).subscribe({
       next: (createdAncestor) => {
         this.upsertAncestorOption(createdAncestor);
-        this.ancestorProfileForm.patchValue({
-          husbandAncestorProfileId: createdAncestor.ancestorProfileId
-        });
-        this.saveCurrentAncestorProfile();
-        this.linkCreatedSpouseToCurrentAncestor(createdAncestor, 'husband');
+        this.stageSpouse(createdAncestor.ancestorProfileId);
         this.recentlyCreatedHusband = createdAncestor;
 // Reset the new husband name field and display a success message.
         this.newHusbandName = '';
-        this.toastr.success('Husband ancestor created and selected.');
+        this.toastr.success('Husband ancestor created. Save this profile to add the relationship.');
       },
 // Handle any errors that occur during the creation process and display an error message.
       error: () => {
@@ -1204,16 +1216,12 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     this.ancestorProfileService.create(wifeModel).subscribe({
       next: (createdAncestor) => {
         this.upsertAncestorOption(createdAncestor);
-        this.ancestorProfileForm.patchValue({
-          wifeAncestorProfileId: createdAncestor.ancestorProfileId
-        });
-        this.saveCurrentAncestorProfile();
-        this.linkCreatedSpouseToCurrentAncestor(createdAncestor, 'wife');
+        this.stageSpouse(createdAncestor.ancestorProfileId);
         this.recentlyCreatedWife = createdAncestor;
 
 // Reset the new wife name field and display a success message.
         this.newWifeName = '';
-        this.toastr.success('Wife ancestor created and selected.');
+        this.toastr.success('Wife ancestor created. Save this profile to add the relationship.');
       },
 
 // Handle any errors that occur during the creation process and display an error message.
@@ -1225,37 +1233,6 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
 // Reset the flag to indicate that the wife creation process has completed.
       complete: () => {
         this.isCreatingWife = false;
-      }
-    });
-  }
-
-  private linkCreatedSpouseToCurrentAncestor(createdSpouse: AncestorProfile, spouseType: 'wife' | 'husband'): void {
-    const currentAncestorId = this.getCurrentAncestorProfileId();
-
-    if (currentAncestorId <= 0) {
-      this.toastr.info('Save the current ancestor first to create a reciprocal spouse link.');
-      return;
-    }
-
-    const spouseUpdateModel = spouseType === 'wife'
-      ? this.buildAncestorProfileCreateFromAncestor(createdSpouse, currentAncestorId, createdSpouse.wifeAncestorProfileId)
-      : this.buildAncestorProfileCreateFromAncestor(createdSpouse, createdSpouse.husbandAncestorProfileId, currentAncestorId);
-
-    this.pendingProfileSaves++;
-    this.ancestorProfileService.create(spouseUpdateModel).subscribe({
-      next: (updatedSpouse) => {
-        this.pendingProfileSaves--;
-        this.upsertAncestorOption(updatedSpouse);
-
-        if (spouseType === 'wife') {
-          this.recentlyCreatedWife = updatedSpouse;
-        } else {
-          this.recentlyCreatedHusband = updatedSpouse;
-        }
-      },
-      error: () => {
-        this.pendingProfileSaves--;
-        this.toastr.warning('Spouse ancestor was created, but the reciprocal spouse link could not be saved.');
       }
     });
   }
@@ -1474,38 +1451,6 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     );
   }
 
-  private buildAncestorProfileCreateFromAncestor(
-    ancestor: AncestorProfile,
-    husbandAncestorProfileId?: number,
-    wifeAncestorProfileId?: number
-  ): AncestorProfileCreate {
-    return new AncestorProfileCreate(
-      ancestor.ancestorProfileId,
-      ancestor.firstName,
-      ancestor.middleName,
-      ancestor.lastName,
-      ancestor.suffix,
-      ancestor.gender,
-      ancestor.birthDate,
-      ancestor.birthLocation,
-      ancestor.marriageDate,
-      ancestor.deathDate,
-      ancestor.deathLocation,
-      ancestor.biography,
-      ancestor.researchStatus,
-      ancestor.familyBranch,
-      ancestor.tags,
-      ancestor.confidenceLevel,
-      ancestor.profilePhotoId,
-      husbandAncestorProfileId,
-      wifeAncestorProfileId,
-      [],
-      ancestor.fatherAncestorProfileId,
-      ancestor.motherAncestorProfileId,
-      this.getNormalizedIdList(ancestor.siblingAncestorProfileIds ?? [])
-    );
-  }
-
 
 /**
  *  Splits a full name string into its constituent parts: first name, middle name, and last name.
@@ -1601,6 +1546,24 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
   }
 
   onSubmit() {
+    if (this.pendingProfileSaves || this.isCreatingHusband || this.isCreatingWife) {
+      this.toastr.info('Please wait for the current relationship change to finish.');
+      return;
+    }
+    if (this.selectedExistingSpouseId) {
+      this.toastr.warning('Add the selected spouse before saving.');
+      return;
+    }
+    if (this.newHusbandName.trim() || this.newWifeName.trim()) {
+      this.toastr.warning('Create the new spouse or clear the name before saving.');
+      return;
+    }
+    const stagedSpouseIds = this.getNormalizedIdList(this.ancestorProfileForm.get('spouseAncestorProfileIds')?.value ?? []);
+    const eligibleSpouseIds = new Set(this.getEligibleSpouseAncestors().map((ancestor) => ancestor.ancestorProfileId));
+    if (stagedSpouseIds.some((id) => !eligibleSpouseIds.has(id))) {
+      this.toastr.warning('A selected spouse no longer matches the current gender rules. Remove the selection before saving.');
+      return;
+    }
     if (this.isRemovingSpouse) {
       this.toastr.info('Please wait for the spouse relationship to be removed.');
       return;
@@ -1615,6 +1578,12 @@ export class AncestorProfileEditComponent implements OnInit, CanComponentDeactiv
     this.ancestorProfileService.create(ancestorProfileCreate).subscribe({
       next: (createdAncestorProfile) => {
         this.pendingProfileSaves--;
+        const savedSpouses = createdAncestorProfile.spouses;
+        if (stagedSpouseIds.length && (!Array.isArray(savedSpouses) ||
+            stagedSpouseIds.some((id) => !savedSpouses.some((spouse) => Number(spouse.ancestorProfileId) === id)))) {
+          this.toastr.error('The profile was saved, but the spouse relationships could not be verified. Your selections are still staged; update the backend and database before trying again.');
+          return;
+        }
         this.updateForm(createdAncestorProfile);
         this.toastr.info(`Ancestor profile saved.`);
         this.isNavigatingAfterSave = true;

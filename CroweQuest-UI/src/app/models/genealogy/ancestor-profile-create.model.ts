@@ -1,4 +1,6 @@
 export class AncestorProfileCreate {
+  spouseAncestorProfileIds?: number[];
+
   constructor(
     public ancestorProfileId: number,
     public firstName: string,

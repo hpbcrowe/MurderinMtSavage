@@ -461,10 +461,22 @@ END
 
 GO
 CREATE OR ALTER PROCEDURE dbo.AncestorProfile_Upsert
-@AncestorProfileId INT, @FirstName NVARCHAR (50), @MiddleName NVARCHAR (50), @LastName NVARCHAR (50), @Suffix NVARCHAR (20), @Gender NVARCHAR (20), @BirthDate DATETIME, @BirthLocation NVARCHAR (100), @DeathDate DATETIME, @DeathLocation NVARCHAR (100), @Biography NVARCHAR (MAX), @ResearchStatus NVARCHAR (50), @FamilyBranch NVARCHAR (100), @Tags NVARCHAR (200), @ConfidenceLevel NVARCHAR (50), @ProfilePhotoId INT, @HusbandAncestorProfileId INT=NULL, @WifeAncestorProfileId INT=NULL, @FatherAncestorProfileId INT=NULL, @MotherAncestorProfileId INT=NULL, @SiblingAncestorProfileIds NVARCHAR (MAX)=NULL, @ApplicationUserId INT, @MarriageDate DATETIME=NULL
+@AncestorProfileId INT, @FirstName NVARCHAR (50), @MiddleName NVARCHAR (50), @LastName NVARCHAR (50), @Suffix NVARCHAR (20), @Gender NVARCHAR (20), @BirthDate DATETIME, @BirthLocation NVARCHAR (100), @DeathDate DATETIME, @DeathLocation NVARCHAR (100), @Biography NVARCHAR (MAX), @ResearchStatus NVARCHAR (50), @FamilyBranch NVARCHAR (100), @Tags NVARCHAR (200), @ConfidenceLevel NVARCHAR (50), @ProfilePhotoId INT, @HusbandAncestorProfileId INT=NULL, @WifeAncestorProfileId INT=NULL, @FatherAncestorProfileId INT=NULL, @MotherAncestorProfileId INT=NULL, @SiblingAncestorProfileIds NVARCHAR (MAX)=NULL, @ApplicationUserId INT, @MarriageDate DATETIME=NULL, @SpouseAncestorProfileIds NVARCHAR (MAX)=NULL
 AS
 BEGIN
     SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM STRING_SPLIT(@SpouseAncestorProfileIds, ',') AS ids
+        LEFT JOIN dbo.AncestorProfiles AS spouse ON spouse.AncestorProfileId = TRY_CAST(ids.value AS INT)
+        WHERE TRY_CAST(ids.value AS INT) IS NULL OR TRY_CAST(ids.value AS INT) <= 0
+              OR TRY_CAST(ids.value AS INT) = @AncestorProfileId
+              OR spouse.AncestorProfileId IS NULL
+              OR (@Gender = N'Male' AND ISNULL(spouse.Gender, N'') <> N'Female')
+              OR (@Gender = N'Female' AND ISNULL(spouse.Gender, N'') <> N'Male')
+              OR (@Gender NOT IN (N'Male', N'Female') OR @Gender IS NULL)
+                 AND ISNULL(spouse.Gender, N'') NOT IN (N'Male', N'Female')
+    )
+        THROW 51000, 'Invalid spouse selection.', 1;
     DECLARE @SpouseAncestorProfileId AS INT = NULL;
     SET @HusbandAncestorProfileId = NULLIF (@HusbandAncestorProfileId, 0);
     SET @WifeAncestorProfileId = NULLIF (@WifeAncestorProfileId, 0);
@@ -753,6 +765,16 @@ BEGIN
             )
             VALUES                                 (CASE WHEN @AncestorProfileId < @SpouseAncestorProfileId THEN @AncestorProfileId ELSE @SpouseAncestorProfileId END, CASE WHEN @AncestorProfileId < @SpouseAncestorProfileId THEN @SpouseAncestorProfileId ELSE @AncestorProfileId END, N'Spouse', GETDATE());
         END
+    INSERT INTO dbo.AncestorRelationships (AncestorProfileId, RelatedAncestorProfileId, RelationshipType, CreatedDate)
+    SELECT CASE WHEN @AncestorProfileId < ids.SpouseId THEN @AncestorProfileId ELSE ids.SpouseId END,
+           CASE WHEN @AncestorProfileId < ids.SpouseId THEN ids.SpouseId ELSE @AncestorProfileId END,
+           N'Spouse', GETDATE()
+    FROM (SELECT DISTINCT TRY_CAST(value AS INT) AS SpouseId
+          FROM STRING_SPLIT(@SpouseAncestorProfileIds, ',')) AS ids
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.AncestorRelationships AS ar
+                      WHERE ar.RelationshipType = N'Spouse'
+                        AND ((ar.AncestorProfileId = @AncestorProfileId AND ar.RelatedAncestorProfileId = ids.SpouseId)
+                          OR (ar.RelatedAncestorProfileId = @AncestorProfileId AND ar.AncestorProfileId = ids.SpouseId)));
     SELECT @AncestorProfileId;
 END
 

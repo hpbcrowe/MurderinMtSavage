@@ -4,7 +4,7 @@
   </div>
 
   <form [formGroup]="ancestorProfileForm" (ngSubmit)="onSubmit()">
-    <fieldset [disabled]="isRemovingSpouse">
+    <fieldset [disabled]="isRemovingSpouse || pendingProfileSaves > 0 || isCreatingHusband || isCreatingWife">
     <div class="row align-items-start">
       <div class="col-12 col-md-6 order-1 order-md-2">
         <div class="mb-4 mb-md-0" *ngIf="getSelectedPhoto() as selectedPhoto">
@@ -100,6 +100,7 @@
           <div class="form-group col-md-6">
             <label>Marriage Date</label>
             <input class="form-control" formControlName="marriageDate" type="date" />
+            <small class="form-text text-muted">This date belongs to the profile, not to an individual spouse.</small>
           </div>
           </div>
         </div>
@@ -118,6 +119,9 @@
         <app-spouse-edit-section
           [ancestorProfileForm]="ancestorProfileForm"
           [eligibleSpouseAncestors]="getDisplayedSpouseAncestors()"
+          [spouses]="getSpouses()"
+          [pendingSpouseIds]="ancestorProfileForm.get('spouseAncestorProfileIds')?.value"
+          [selectedExistingSpouseId]="selectedExistingSpouseId"
           [isRemovingSpouse]="isRemovingSpouse"
           [newWifeName]="newWifeName"
           [newHusbandName]="newHusbandName"
@@ -127,7 +131,9 @@
           [recentlyCreatedHusband]="recentlyCreatedHusband"
           (newWifeNameChange)="newWifeName = $event"
           (newHusbandNameChange)="newHusbandName = $event"
-          (clearSpouseSelection)="clearSpouseSelection()"
+          (removeSpouse)="removeSpouse($event)"
+          (selectedExistingSpouseIdChange)="selectedExistingSpouseId = $event"
+          (addExistingSpouse)="addExistingSpouse()"
           (createAndAssignWife)="createAndAssignWife()"
           (createAndAssignHusband)="createAndAssignHusband()"
           (openAncestorProfile)="openAncestorProfile($event)"
