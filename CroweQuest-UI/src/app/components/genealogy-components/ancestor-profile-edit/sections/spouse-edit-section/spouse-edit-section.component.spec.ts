@@ -26,8 +26,9 @@ describe('SpouseEditSectionComponent', () => {
     });
   });
 
-  it('renders the spouse selector and updates the form when a spouse is selected', () => {
+  it('renders the spouse selector and emits the selected ancestor', () => {
     component.eligibleSpouseAncestors = [new AncestorProfile(10, 'Anna', '', 'Crowe')];
+    spyOn(component.selectedExistingSpouseIdChange, 'emit');
 
     fixture.detectChanges();
 
@@ -37,65 +38,22 @@ describe('SpouseEditSectionComponent', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')?.value).toBe(10);
+    expect(component.selectedExistingSpouseIdChange.emit).toHaveBeenCalledWith(10);
   });
 
-  it('uses wife field for male ancestor and husband field for female ancestor', () => {
-    component.ancestorProfileForm.patchValue({ gender: 'Male' });
-    expect(component.getSpouseSelectionField()).toBe('wifeAncestorProfileId');
-
-    component.ancestorProfileForm.patchValue({ gender: 'Female' });
-    expect(component.getSpouseSelectionField()).toBe('husbandAncestorProfileId');
-  });
-
-  it('prefers whichever spouse field already has a saved value', () => {
-    component.ancestorProfileForm.patchValue({
-      gender: 'Female',
-      wifeAncestorProfileId: 10,
-      husbandAncestorProfileId: null
-    });
-    expect(component.getSpouseSelectionField()).toBe('wifeAncestorProfileId');
-    expect(component.getSpouseLabel()).toBe('Wife');
-
-    component.ancestorProfileForm.patchValue({
-      gender: 'Male',
-      wifeAncestorProfileId: null,
-      husbandAncestorProfileId: 20
-    });
-    expect(component.getSpouseSelectionField()).toBe('husbandAncestorProfileId');
-    expect(component.getSpouseLabel()).toBe('Husband');
-  });
-
-  it('reports selected spouse based on active spouse field', () => {
-    component.eligibleSpouseAncestors = [
-      { ancestorProfileId: 10, firstName: 'Anna', middleName: '', lastName: 'Crowe' } as any,
-      { ancestorProfileId: 20, firstName: 'John', middleName: '', lastName: 'Crowe' } as any
-    ];
-
-    component.ancestorProfileForm.patchValue({ gender: 'Male', wifeAncestorProfileId: null });
-    expect(component.hasSelectedSpouse()).toBeFalse();
-
-    component.ancestorProfileForm.patchValue({ wifeAncestorProfileId: 10 });
-    expect(component.hasSelectedSpouse()).toBeTrue();
-
-    component.ancestorProfileForm.patchValue({ gender: 'Female', wifeAncestorProfileId: null, husbandAncestorProfileId: null });
-    expect(component.hasSelectedSpouse()).toBeFalse();
-
-    component.ancestorProfileForm.patchValue({ husbandAncestorProfileId: 20 });
-    expect(component.hasSelectedSpouse()).toBeTrue();
-  });
-
-  it('treats stale spouse IDs as not selected so create input remains available', () => {
-    component.eligibleSpouseAncestors = [
-      { ancestorProfileId: 100, firstName: 'Known', middleName: '', lastName: 'Spouse' } as any
-    ];
-
-    component.ancestorProfileForm.patchValue({
-      gender: 'Male',
-      wifeAncestorProfileId: 999
-    });
-
-    expect(component.hasSelectedSpouse()).toBeFalse();
+  it('renders multiple spouses and removes only the clicked one', () => {
+    component.spouses = [
+      { ancestorProfileId: 10, firstName: 'Mary' },
+      { ancestorProfileId: 20, firstName: 'Jane' }
+    ] as any;
+    component.pendingSpouseIds = [20];
+    spyOn(component.removeSpouse, 'emit');
+    fixture.detectChanges();
+    const items: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('li');
+    expect(items.length).toBe(2);
+    expect(items[1].textContent).toContain('save to add');
+    (items[1].querySelector('.btn-outline-danger') as HTMLButtonElement).click();
+    expect(component.removeSpouse.emit).toHaveBeenCalledWith(20);
   });
 
   it('highlights create wife button only when candidate name does not match an existing spouse option', () => {

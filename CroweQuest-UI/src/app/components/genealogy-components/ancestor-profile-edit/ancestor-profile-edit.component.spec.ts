@@ -127,7 +127,7 @@ describe('AncestorProfileEditComponent', () => {
     expect(component.getEligibleSpouseAncestors().map((ancestor) => ancestor.ancestorProfileId)).toEqual([2]);
   });
 
-  it('includes currently selected spouse and parents in displayed option lists even when they do not meet current gender filters', () => {
+  it('includes selected parents in displayed option lists even when they do not meet current gender filters', () => {
     component.ancestorProfileForm = formBuilder.group({
       ancestorProfileId: [1],
       gender: ['Male'],
@@ -145,7 +145,7 @@ describe('AncestorProfileEditComponent', () => {
       { ancestorProfileId: 5, gender: 'Female', firstName: 'Eligible', lastName: 'Wife' }
     ] as any;
 
-    expect(component.getDisplayedSpouseAncestors().map((ancestor) => ancestor.ancestorProfileId)).toContain(4);
+    expect(component.getDisplayedSpouseAncestors().map((ancestor) => ancestor.ancestorProfileId)).toEqual([5]);
     expect(component.getDisplayedFatherAncestors().map((ancestor) => ancestor.ancestorProfileId)).toContain(2);
     expect(component.getDisplayedMotherAncestors().map((ancestor) => ancestor.ancestorProfileId)).toContain(3);
   });
@@ -306,6 +306,7 @@ describe('AncestorProfileEditComponent', () => {
       profilePhotoId: [null],
       husbandAncestorProfileId: [null],
       wifeAncestorProfileId: [null],
+      spouseAncestorProfileIds: [[7, 8]],
       fatherAncestorProfileId: [null],
       motherAncestorProfileId: [null],
       siblingAncestorProfileIds: [[]]
@@ -337,6 +338,9 @@ describe('AncestorProfileEditComponent', () => {
 
     expect(createSpy.calls.count()).toBe(2);
     expect(createSpy.calls.mostRecent().args[0].motherAncestorProfileId).toBe(11);
+    expect(createSpy.calls.mostRecent().args[0].spouseAncestorProfileIds).toEqual([]);
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([7, 8]);
+    expect(component.ancestorProfileForm.dirty).toBeTrue();
   });
 
   it('normalizes api datetime strings so date inputs show saved values in edit mode', () => {
@@ -429,7 +433,7 @@ describe('AncestorProfileEditComponent', () => {
     expect(component['router'].navigate).not.toHaveBeenCalled();
   });
 
-  it('clears a new profile spouse and parent selections correctly', () => {
+  it('clears parent selections correctly', () => {
     component.ancestorProfileForm = formBuilder.group({
       ancestorProfileId: [-1],
       gender: ['Male'],
@@ -438,11 +442,9 @@ describe('AncestorProfileEditComponent', () => {
       motherAncestorProfileId: [9]
     });
 
-    component.clearSpouseSelection();
     component.clearFatherSelection();
     component.clearMotherSelection();
 
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')?.value).toBeNull();
     expect(component.ancestorProfileForm.get('fatherAncestorProfileId')?.value).toBeNull();
     expect(component.ancestorProfileForm.get('motherAncestorProfileId')?.value).toBeNull();
   });
@@ -452,17 +454,18 @@ describe('AncestorProfileEditComponent', () => {
     const response = new Subject<boolean>();
     component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse').and.returnValue(response);
     component.ancestorProfileForm = formBuilder.group({
-      ancestorProfileId: [1], gender: ['Male'], wifeAncestorProfileId: [7],
-      husbandAncestorProfileId: [null], firstName: ['Unsaved']
+      ancestorProfileId: [1], gender: ['Male'], spouseAncestorProfileIds: [[9]], firstName: ['Unsaved']
     });
+    component.currentAncestorProfile = { spouses: [{ ancestorProfileId: 7 }, { ancestorProfileId: 8 }] } as AncestorProfile;
     component.ancestorProfileForm.get('firstName')!.markAsDirty();
-    component.clearSpouseSelection();
+    component.removeSpouse(7);
     expect(component['ancestorProfileService'].removeSpouse).toHaveBeenCalledWith(1, 7);
     expect(component.isRemovingSpouse).toBeTrue();
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')!.value).toBe(7);
+    expect(component.currentAncestorProfile.spouses!.length).toBe(2);
     response.next(true);
     response.complete();
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')!.value).toBeNull();
+    expect(component.currentAncestorProfile.spouses!.map((spouse) => spouse.ancestorProfileId)).toEqual([8]);
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([9]);
     expect(component.ancestorProfileForm.get('firstName')!.value).toBe('Unsaved');
     expect(component.ancestorProfileForm.dirty).toBeTrue();
     expect(component.isRemovingSpouse).toBeFalse();
@@ -471,9 +474,10 @@ describe('AncestorProfileEditComponent', () => {
   it('preserves the spouse selection if removal fails', () => {
     spyOn(window, 'confirm').and.returnValue(true);
     component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse').and.returnValue(throwError(() => new Error('failed')));
-    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], gender: ['Female'], husbandAncestorProfileId: [7] });
-    component.clearSpouseSelection();
-    expect(component.ancestorProfileForm.get('husbandAncestorProfileId')!.value).toBe(7);
+    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], spouseAncestorProfileIds: [[]] });
+    component.currentAncestorProfile = { spouses: [{ ancestorProfileId: 7 }] } as AncestorProfile;
+    component.removeSpouse(7);
+    expect(component.currentAncestorProfile.spouses!.length).toBe(1);
     expect(component['toastr'].error).toHaveBeenCalledWith('Unable to remove the spouse relationship.');
     expect(component.isRemovingSpouse).toBeFalse();
   });
@@ -481,22 +485,20 @@ describe('AncestorProfileEditComponent', () => {
   it('does not remove a spouse when confirmation is cancelled', () => {
     spyOn(window, 'confirm').and.returnValue(false);
     component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse');
-    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], gender: ['Male'], wifeAncestorProfileId: [7] });
-    component.clearSpouseSelection();
+    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], spouseAncestorProfileIds: [[]] });
+    component.currentAncestorProfile = { spouses: [{ ancestorProfileId: 7 }] } as AncestorProfile;
+    component.removeSpouse(7);
     expect(component['ancestorProfileService'].removeSpouse).not.toHaveBeenCalled();
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')!.value).toBe(7);
+    expect(component.currentAncestorProfile.spouses!.length).toBe(1);
   });
 
-  it('clears an unsaved spouse selection without claiming a relationship was removed', () => {
-    spyOn(window, 'confirm').and.returnValue(true);
-    const response = new Subject<boolean>();
-    component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse').and.returnValue(response);
-    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], gender: ['Male'], wifeAncestorProfileId: [7] });
-    component.clearSpouseSelection();
-    response.next(false);
-    response.complete();
-    expect(component.ancestorProfileForm.get('wifeAncestorProfileId')!.value).toBeNull();
-    expect(component['toastr'].info).toHaveBeenCalledWith('Spouse selection cleared; no saved relationship was found.');
+  it('removes an unsaved spouse locally without calling the API', () => {
+    component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse');
+    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], spouseAncestorProfileIds: [[7, 8]] });
+    component.allAncestors = [{ ancestorProfileId: 7, firstName: 'Mary' }, { ancestorProfileId: 8, firstName: 'Jane' }] as AncestorProfile[];
+    component.removeSpouse(7);
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([8]);
+    expect(component['ancestorProfileService'].removeSpouse).not.toHaveBeenCalled();
   });
 
   it('does not remove a spouse while a profile save is pending', () => {
@@ -504,11 +506,12 @@ describe('AncestorProfileEditComponent', () => {
     component['ancestorProfileService'].create = jasmine.createSpy('create').and.returnValue(response);
     component['ancestorProfileService'].removeSpouse = jasmine.createSpy('removeSpouse');
     component.ancestorProfileForm = formBuilder.group({
-      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], wifeAncestorProfileId: [7],
+      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], spouseAncestorProfileIds: [[]],
       siblingAncestorProfileIds: [[]]
     });
+    component.currentAncestorProfile = { spouses: [{ ancestorProfileId: 7 }] } as AncestorProfile;
     component.onSubmit();
-    component.clearSpouseSelection();
+    component.removeSpouse(7);
     expect(component['ancestorProfileService'].removeSpouse).not.toHaveBeenCalled();
     expect(component['toastr'].info).toHaveBeenCalledWith('Please wait for the current relationship change to finish.');
     response.error(new Error('failed'));
@@ -516,16 +519,95 @@ describe('AncestorProfileEditComponent', () => {
 
   it('does not link children when saving a selected spouse', () => {
     const service = component['ancestorProfileService'];
-    service.create = jasmine.createSpy('create').and.returnValue(makeObservableStub({ ancestorProfileId: 1, wifeAncestorProfileId: 7 }));
+    service.create = jasmine.createSpy('create').and.returnValue(makeObservableStub({
+      ancestorProfileId: 1, spouses: [{ ancestorProfileId: 7 }, { ancestorProfileId: 8 }]
+    }));
     service.addRelationship = jasmine.createSpy('addRelationship');
     spyOn(component, 'updateForm');
     component.ancestorProfileForm = formBuilder.group({
-      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], wifeAncestorProfileId: [7],
+      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], spouseAncestorProfileIds: [[7, 8]],
       siblingAncestorProfileIds: [[]]
     });
+    component.allAncestors = [
+      { ancestorProfileId: 7, firstName: 'Mary', gender: 'Female' },
+      { ancestorProfileId: 8, firstName: 'Jane', gender: 'Female' }
+    ] as AncestorProfile[];
     component.onSubmit();
     expect(service.create).toHaveBeenCalled();
+    expect((service.create as jasmine.Spy).calls.mostRecent().args[0].spouseAncestorProfileIds).toEqual([7, 8]);
     expect(service.addRelationship).not.toHaveBeenCalled();
+  });
+
+  it('keeps staged spouses and does not report success when the API returns no spouse collection', () => {
+    component['ancestorProfileService'].create = jasmine.createSpy('create').and.returnValue(
+      makeObservableStub({ ancestorProfileId: 1, firstName: 'Test' })
+    );
+    component.ancestorProfileForm = formBuilder.group({
+      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], spouseAncestorProfileIds: [[7]], siblingAncestorProfileIds: [[]]
+    });
+    component.ancestorProfileForm.get('spouseAncestorProfileIds')!.markAsDirty();
+    component.allAncestors = [{ ancestorProfileId: 7, firstName: 'Mary', gender: 'Female' }] as AncestorProfile[];
+    component.onSubmit();
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([7]);
+    expect(component.getSpouses().map((spouse) => spouse.ancestorProfileId)).toEqual([7]);
+    expect(component.ancestorProfileForm.dirty).toBeTrue();
+    expect(component['router'].navigate).not.toHaveBeenCalled();
+    expect(component['toastr'].error).toHaveBeenCalledWith(
+      'The profile was saved, but the spouse relationships could not be verified. Your selections are still staged; update the backend and database before trying again.'
+    );
+  });
+
+  it('keeps every staged spouse when the saved response omits one', () => {
+    component['ancestorProfileService'].create = jasmine.createSpy('create').and.returnValue(
+      makeObservableStub({ ancestorProfileId: 1, spouses: [{ ancestorProfileId: 7 }] })
+    );
+    component.ancestorProfileForm = formBuilder.group({
+      ancestorProfileId: [1], firstName: ['Test'], gender: ['Male'], spouseAncestorProfileIds: [[7, 8]], siblingAncestorProfileIds: [[]]
+    });
+    component.allAncestors = [
+      { ancestorProfileId: 7, firstName: 'Mary', gender: 'Female' },
+      { ancestorProfileId: 8, firstName: 'Jane', gender: 'Female' }
+    ] as AncestorProfile[];
+    component.onSubmit();
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([7, 8]);
+    expect(component['router'].navigate).not.toHaveBeenCalled();
+    expect(component['toastr'].error).toHaveBeenCalled();
+  });
+
+  it('stages multiple spouses without duplicating saved or staged links', () => {
+    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], gender: ['Male'], spouseAncestorProfileIds: [[]] });
+    component.currentAncestorProfile = { spouses: [{ ancestorProfileId: 2, firstName: 'Mary' }] } as AncestorProfile;
+    component.allAncestors = [
+      { ancestorProfileId: 2, firstName: 'Mary', gender: 'Female' },
+      { ancestorProfileId: 3, firstName: 'Jane', gender: 'Female' },
+      { ancestorProfileId: 4, firstName: 'Anne', gender: 'Female' }
+    ] as AncestorProfile[];
+    expect(component.getDisplayedSpouseAncestors().map((spouse) => spouse.ancestorProfileId)).toEqual([3, 4]);
+    component.selectedExistingSpouseId = 3;
+    component.addExistingSpouse();
+    component.selectedExistingSpouseId = 4;
+    component.addExistingSpouse();
+    expect(component.getSpouses().map((spouse) => spouse.ancestorProfileId)).toEqual([2, 3, 4]);
+    expect(component.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([3, 4]);
+    expect(component.getDisplayedSpouseAncestors()).toEqual([]);
+    expect(component.ancestorProfileForm.dirty).toBeTrue();
+  });
+
+  it('rejects staged spouses that no longer match the selected gender', () => {
+    component['ancestorProfileService'].create = jasmine.createSpy('create');
+    component.ancestorProfileForm = formBuilder.group({ ancestorProfileId: [1], gender: ['Female'], spouseAncestorProfileIds: [[7]] });
+    component.allAncestors = [{ ancestorProfileId: 7, firstName: 'Jane', gender: 'Female' }] as AncestorProfile[];
+    component.onSubmit();
+    expect(component['ancestorProfileService'].create).not.toHaveBeenCalled();
+    expect(component['toastr'].warning).toHaveBeenCalledWith('A selected spouse no longer matches the current gender rules. Remove the selection before saving.');
+  });
+
+  it('does not silently discard an uncreated spouse name on save', () => {
+    component['ancestorProfileService'].create = jasmine.createSpy('create');
+    component.newWifeName = 'New Spouse';
+    component.onSubmit();
+    expect(component['ancestorProfileService'].create).not.toHaveBeenCalled();
+    expect(component['toastr'].warning).toHaveBeenCalledWith('Create the new spouse or clear the name before saving.');
   });
 
   it('removes only the selected sibling ids while preserving the rest', () => {
@@ -686,6 +768,7 @@ describe('AncestorProfileEditComponent', () => {
       profilePhotoId: [null],
       husbandAncestorProfileId: [null],
       wifeAncestorProfileId: [null],
+      spouseAncestorProfileIds: [[]],
       fatherAncestorProfileId: [null],
       motherAncestorProfileId: [null],
       siblingAncestorProfileIds: [[]]
@@ -697,8 +780,10 @@ describe('AncestorProfileEditComponent', () => {
       { ancestorProfileId: 20, firstName: 'Child', lastName: 'Two', gender: 'Female' }
     ] as any;
 
-    componentWithService['linkCreatedSpouseToCurrentAncestor']({ ancestorProfileId: 77, firstName: 'Spouse' } as AncestorProfile, 'wife');
+    componentWithService.newWifeName = 'New Spouse';
+    componentWithService.createAndAssignWife();
     expect(service.create).toHaveBeenCalled();
+    expect(componentWithService.ancestorProfileForm.get('spouseAncestorProfileIds')!.value).toEqual([77]);
     expect(service.addRelationship).not.toHaveBeenCalled();
   });
 

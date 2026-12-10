@@ -196,6 +196,9 @@ namespace CroweQuest.Repository
                     ancestorProfileCreate.ProfilePhotoId,
                     ancestorProfileCreate.HusbandAncestorProfileId,
                     ancestorProfileCreate.WifeAncestorProfileId,
+                    SpouseAncestorProfileIds = ancestorProfileCreate.SpouseAncestorProfileIds != null
+                        ? string.Join(",", ancestorProfileCreate.SpouseAncestorProfileIds)
+                        : null,
                     ancestorProfileCreate.FatherAncestorProfileId,
                     ancestorProfileCreate.MotherAncestorProfileId,
                     SiblingAncestorProfileIds = ancestorProfileCreate.SiblingAncestorProfileIds != null
@@ -273,6 +276,19 @@ namespace CroweQuest.Repository
                 .Where(i => i.RelationshipGroup == "Spouse" && i.Gender == "Female")
                 .Select(MapToRelativeSummary)
                 .FirstOrDefault();
+
+            ancestorProfile.Spouses = relationshipRows
+                .Where(i => i.RelationshipGroup == "Spouse")
+                .Select(MapToRelativeSummary)
+                .GroupBy(i => i.AncestorProfileId)
+                .Select(i => i.First())
+                .OrderBy(i => i.LastName)
+                .ThenBy(i => i.FirstName)
+                .ThenBy(i => i.AncestorProfileId)
+                .ToList();
+            ancestorProfile.SpouseAncestorProfileIds = ancestorProfile.Spouses
+                .Select(i => i.AncestorProfileId)
+                .ToList();
 
             var fatherId = ancestorProfile.Father?.AncestorProfileId;
             var motherId = ancestorProfile.Mother?.AncestorProfileId;
