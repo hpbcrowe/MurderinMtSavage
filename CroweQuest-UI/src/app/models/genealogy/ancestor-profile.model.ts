@@ -2,6 +2,8 @@ import { AncestorProfileCreate } from './ancestor-profile-create.model';
 import { AncestorRelativeSummary } from './ancestor-relative-summary.model';
 
 export class AncestorProfile extends AncestorProfileCreate {
+  spouses?: AncestorRelativeSummary[];
+
   constructor(
     ancestorProfileId: number,
     firstName: string,
@@ -11,6 +13,7 @@ export class AncestorProfile extends AncestorProfileCreate {
     gender?: string,
     birthDate?: string,
     birthLocation?: string,
+    marriageDate?: string,
     deathDate?: string,
     deathLocation?: string,
     biography?: string,
@@ -45,6 +48,7 @@ export class AncestorProfile extends AncestorProfileCreate {
       gender,
       birthDate,
       birthLocation,
+      marriageDate, 
       deathDate,
       deathLocation,
       biography,

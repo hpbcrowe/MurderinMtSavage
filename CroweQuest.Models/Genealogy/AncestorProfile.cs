@@ -21,6 +21,8 @@ namespace CroweQuest.Models.Genealogy
 
         public AncestorRelativeSummary Wife { get; set; }
 
+        public List<AncestorRelativeSummary> Spouses { get; set; } = new List<AncestorRelativeSummary>();
+
         public List<AncestorRelativeSummary> Siblings { get; set; } = new List<AncestorRelativeSummary>();
 
         public List<AncestorRelativeSummary> Children { get; set; } = new List<AncestorRelativeSummary>();
